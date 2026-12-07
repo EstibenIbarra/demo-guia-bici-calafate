@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo · Guía de recorridos en bici</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root{--bg:#f6f8f9;--panel:#ffffff;--ink:#16232b;--muted:#5b6b75;--brand:#0f6b5c;--accent:#e07a2e;--line:#dbe3e7}
+  @media (prefers-color-scheme: dark){:root{--bg:#10171b;--panel:#18232a;--ink:#e8eef1;--muted:#9fb0ba;--brand:#3fbfa6;--accent:#f0a05a;--line:#2a3943}}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .demo{background:var(--accent);color:#fff;text-align:center;font-size:12px;padding:4px 12px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+  header h1{font-size:17px;margin:0}
+  .lang button{border:1px solid var(--line);background:transparent;color:var(--ink);padding:5px 10px;border-radius:6px;cursor:pointer;font-weight:600}
+  .lang button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+  .tabs{display:flex;gap:6px;padding:10px 16px;overflow-x:auto;background:var(--panel);border-bottom:1px solid var(--line)}
+  .tabs button{flex:0 0 auto;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 12px;border-radius:999px;cursor:pointer;font-size:14px}
+  .tabs button.on{border-color:var(--c);box-shadow:inset 0 0 0 2px var(--c);font-weight:600}
+  main{display:grid;grid-template-columns:1fr 340px;height:calc(100% - 126px)}
+  #map{height:100%;min-height:320px}
+  aside{overflow:auto;padding:14px 16px;background:var(--panel);border-left:1px solid var(--line)}
+  aside h2{margin:0 0 4px;font-size:18px}
+  .meta{color:var(--muted);font-size:13px;margin-bottom:10px}
+  .actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px}
+  .actions button{border:0;background:var(--brand);color:#fff;padding:9px 12px;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600}
+  .actions button.alt{background:transparent;color:var(--brand);border:1px solid var(--brand)}
+  ol{padding-left:20px;margin:0}
+  li{margin-bottom:10px;cursor:pointer}
+  li b{display:block}
+  li span{color:var(--muted);font-size:13px}
+  .perk{margin-top:14px;padding:10px;border:1px dashed var(--accent);border-radius:8px;font-size:13px}
+  .pin{width:28px;height:28px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);display:grid;place-items:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+  .pin i{transform:rotate(45deg);color:#fff;font-style:normal;font-weight:700;font-size:12px}
+  .me{width:16px;height:16px;border-radius:50%;background:#2b7de9;border:3px solid #fff;box-shadow:0 0 0 6px rgba(43,125,233,.25)}
+  #status{font-size:12px;color:var(--muted);min-height:16px}
+  @media (max-width:760px){main{grid-template-columns:1fr;grid-template-rows:55vh auto;height:auto}aside{border-left:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div class="demo" data-t="demo"></div>
+<header>
+  <h1 data-t="title"></h1>
+  <div class="lang"><button id="es" class="on">ES</button> <button id="en">EN</button></div>
+</header>
+<nav class="tabs" id="tabs"></nav>
+<main>
+  <div id="map"></div>
+  <aside>
+    <h2 id="rname"></h2>
+    <div class="meta" id="rmeta"></div>
+    <p id="rdesc"></p>
+    <div class="actions">
+      <button id="locate" data-t="locate"></button>
+      <button id="gpx" class="alt" data-t="gpx"></button>
+    </div>
+    <div id="status"></div>
+    <ol id="pois"></ol>
+    <div class="perk" id="perk"></div>
+  </aside>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const T = {
+  es:{demo:"DEMO ilustrativa preparada por Solugenio · recorridos y puntos aproximados",title:"Guía de recorridos en bici · El Calafate",locate:"📍 Mostrar mi ubicación",gpx:"⬇ Descargar GPX (sin conexión)",km:"km",level:"Dificultad",dur:"Duración aprox.",locating:"Buscando tu ubicación…",nogeo:"Tu navegador no permite la ubicación.",denied:"No se pudo obtener la ubicación (permiso denegado o sin señal).",here:"Estás aquí",perk:"🎁 Beneficio para clientes: muestra esta guía en cafeterías aliadas y obtén un descuento (ejemplo)."},
+  en:{demo:"Illustrative DEMO by Solugenio · approximate routes and points",title:"Bike route guide · El Calafate",locate:"📍 Show my location",gpx:"⬇ Download GPX (offline)",km:"km",level:"Difficulty",dur:"Approx. duration",locating:"Finding your location…",nogeo:"Your browser does not support location.",denied:"Could not get your location (permission denied or no signal).",here:"You are here",perk:"🎁 Customer perk: show this guide at partner cafés for a discount (example)."}
+};
+const ROUTES = [
+  {id:"lago",color:"#0f6b5c",
+   name:{es:"Costanera y Laguna Nimez",en:"Lakeshore & Nimez Lagoon"},
+   level:{es:"Fácil",en:"Easy"},dur:{es:"1 h 30 min",en:"1 h 30 min"},
+   desc:{es:"Paseo llano junto al Lago Argentino hasta la reserva de aves Laguna Nimez. Ideal para familias.",en:"Flat ride along Lake Argentino to the Nimez Lagoon bird reserve. Great for families."},
+   path:[[-50.3378,-72.2655],[-50.3352,-72.2690],[-50.3330,-72.2722],[-50.3305,-72.2745],[-50.3282,-72.2730],[-50.3270,-72.2700],[-50.3285,-72.2668],[-50.3320,-72.2650],[-50.3378,-72.2655]],
+   pois:[{p:[-50.3378,-72.2655],n:{es:"Punto de alquiler",en:"Rental shop"},d:{es:"Salida y regreso.",en:"Start and finish."}},
+         {p:[-50.3330,-72.2722],n:{es:"Mirador de la costanera",en:"Lakeshore viewpoint"},d:{es:"Vista a la bahía.",en:"Bay views."}},
+         {p:[-50.3275,-72.2715],n:{es:"Reserva Laguna Nimez",en:"Nimez Lagoon Reserve"},d:{es:"Flamencos y cauquenes en temporada.",en:"Flamingos and geese in season."}}]},
+  {id:"bahia",color:"#2b7de9",
+   name:{es:"Bahía Redonda",en:"Redonda Bay"},
+   level:{es:"Media",en:"Moderate"},dur:{es:"2 h 30 min",en:"2 h 30 min"},
+   desc:{es:"Recorrido hacia el oeste bordeando la bahía, con paradas fotográficas y un tramo de ripio.",en:"Westward ride around the bay with photo stops and a gravel section."},
+   path:[[-50.3378,-72.2655],[-50.3392,-72.2720],[-50.3400,-72.2800],[-50.3392,-72.2880],[-50.3370,-72.2950],[-50.3340,-72.3010],[-50.3370,-72.2950],[-50.3392,-72.2880],[-50.3400,-72.2800],[-50.3378,-72.2655]],
+   pois:[{p:[-50.3400,-72.2800],n:{es:"Parada fotográfica",en:"Photo stop"},d:{es:"Mejor luz al atardecer.",en:"Best light at sunset."}},
+         {p:[-50.3340,-72.3010],n:{es:"Punta de la bahía",en:"Bay point"},d:{es:"Punto de retorno.",en:"Turnaround point."}}]},
+  {id:"estepa",color:"#e07a2e",
+   name:{es:"Estepa y cuevas (este)",en:"Steppe & caves (east)"},
+   level:{es:"Exigente",en:"Challenging"},dur:{es:"4 h",en:"4 h"},
+   desc:{es:"Salida hacia la estepa patagónica por camino costero, con viento fuerte. Llevar agua y abrigo.",en:"Ride out into the Patagonian steppe on a coastal road; strong winds. Bring water and layers."},
+   path:[[-50.3378,-72.2655],[-50.3350,-72.2500],[-50.3300,-72.2300],[-50.3250,-72.2100],[-50.3200,-72.1900],[-50.3170,-72.1750]],
+   pois:[{p:[-50.3300,-72.2300],n:{es:"Mirador de la estepa",en:"Steppe viewpoint"},d:{es:"Descanso y agua.",en:"Rest and water."}},
+         {p:[-50.3170,-72.1750],n:{es:"Zona de cuevas (aprox.)",en:"Caves area (approx.)"},d:{es:"Ubicación ilustrativa.",en:"Illustrative location."}}]}
+];
+let lang="es", cur=0, layer, meMarker, meCircle;
+const map=L.map("map",{zoomControl:true}).setView([-50.335,-72.26],13);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
+const pinIcon=(c,n)=>L.divIcon({className:"",html:`<div class="pin" style="background:${c}"><i>${n}</i></div>`,iconSize:[28,28],iconAnchor:[14,28],popupAnchor:[0,-26]});
+const $=id=>document.getElementById(id);
+function render(){
+  document.documentElement.lang=lang;
+  document.querySelectorAll("[data-t]").forEach(e=>e.textContent=T[lang][e.dataset.t]);
+  $("es").classList.toggle("on",lang==="es");$("en").classList.toggle("on",lang==="en");
+  $("tabs").innerHTML="";
+  ROUTES.forEach((r,i)=>{const b=document.createElement("button");b.textContent=r.name[lang];b.style.setProperty("--c",r.color);if(i===cur)b.classList.add("on");b.onclick=()=>{cur=i;render()};$("tabs").appendChild(b)});
+  const r=ROUTES[cur];
+  if(layer) map.removeLayer(layer);
+  const line=L.polyline(r.path,{color:r.color,weight:5,opacity:.9});
+  const marks=r.pois.map((p,i)=>L.marker(p.p,{icon:pinIcon(r.color,i+1)}).bindPopup(`<b>${p.n[lang]}</b><br>${p.d[lang]}`));
+  layer=L.featureGroup([line,...marks]).addTo(map);
+  map.fitBounds(line.getBounds(),{padding:[30,30]});
+  const km=(line.getLatLngs().reduce((s,p,i,a)=>i?s+a[i-1].distanceTo(p):0,0)/1000).toFixed(1);
+  $("rname").textContent=r.name[lang];
+  $("rmeta").textContent=`${km} ${T[lang].km} · ${T[lang].level}: ${r.level[lang]} · ${T[lang].dur}: ${r.dur[lang]}`;
+  $("rdesc").textContent=r.desc[lang];
+  $("pois").innerHTML="";
+  r.pois.forEach((p,i)=>{const li=document.createElement("li");li.innerHTML=`<b>${p.n[lang]}</b><span>${p.d[lang]}</span>`;li.onclick=()=>{map.setView(p.p,16);marks[i].openPopup()};$("pois").appendChild(li)});
+  $("perk").textContent=T[lang].perk;
+}
+$("es").onclick=()=>{lang="es";render()};$("en").onclick=()=>{lang="en";render()};
+$("locate").onclick=()=>{
+  if(!navigator.geolocation){$("status").textContent=T[lang].nogeo;return}
+  $("status").textContent=T[lang].locating;
+  navigator.geolocation.watchPosition(pos=>{
+    const ll=[pos.coords.latitude,pos.coords.longitude];
+    if(!meMarker){meMarker=L.marker(ll,{icon:L.divIcon({className:"",html:'<div class="me"></div>',iconSize:[16,16],iconAnchor:[8,8]})}).addTo(map).bindPopup(T[lang].here);meCircle=L.circle(ll,{radius:pos.coords.accuracy,weight:1,fillOpacity:.1}).addTo(map);map.setView(ll,15)}
+    else{meMarker.setLatLng(ll);meCircle.setLatLng(ll).setRadius(pos.coords.accuracy)}
+    $("status").textContent="";
+  },()=>{$("status").textContent=T[lang].denied},{enableHighAccuracy:true});
+};
+$("gpx").onclick=()=>{
+  const r=ROUTES[cur],esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+  const gpx=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Solugenio demo" xmlns="http://www.topografix.com/GPX/1/1">\n`+
+    r.pois.map(p=>`<wpt lat="${p.p[0]}" lon="${p.p[1]}"><name>${esc(p.n[lang])}</name></wpt>`).join("\n")+
+    `\n<trk><name>${esc(r.name[lang])}</name><trkseg>\n`+r.path.map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}"></trkpt>`).join("\n")+`\n</trkseg></trk>\n</gpx>`;
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([gpx],{type:"application/gpx+xml"}));a.download=`${r.id}.gpx`;a.click();
+};
+render();
+</script>
+</body>
+</html>
